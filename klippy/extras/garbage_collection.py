@@ -78,8 +78,22 @@ class GarbageCollection:
             gc_level = 1
             if gi[2] >= 10:
                 gc_level = 2
+        # Не запускаем сборку, если она может исчерпать запас движений MCU.
+        budget = (self._get_gc_budget(self.reactor.monotonic())
+                  if self.defer_on_motion else None)
+        if budget is not None:
+            while gc_level and not self._fits_in_budget(gc_level, budget):
+                self._skipped_gc[gc_level] += 1
+                gc_level -= 1
+            if not self._fits_in_budget(gc_level, budget):
+                self._skipped_gc[gc_level] += 1
+                return False
         self._last_gc_times[gc_level] = eventtime
+        start_time = self.reactor.monotonic()
         gc.collect(gc_level)
+        cost = self.reactor.monotonic() - start_time
+        if cost > self._gc_costs[gc_level]:
+            self._gc_costs[gc_level] = cost
         return True
 
     def _handle_ready(self):
